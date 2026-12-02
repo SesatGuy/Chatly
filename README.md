@@ -6,7 +6,7 @@ A messaging website for everyone. It's trying to offer a Privacy, Lightweight an
 
 ## Features
 - You post messages or image with caption.
-- There's a avatar setting so you can put display name, descrition and profile image.
+- There's a avatar setting so you can put display name, description and profile image.
 - Image is heavily optimized to keep server storage low.
 - The message can include a reply or a mention to trigger a notification
 - It can create a public/private chatroom with basic permission for owner and moderators.
