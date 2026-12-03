@@ -1,8 +1,8 @@
 # Chatly
 A Light Messaging Website powered by Python
-A messaging website for everyone. It's trying to offer a Privacy, Lightweight and anonymous for a basic public chat that everyone can use easily. It's built using HTML, CSS, Javascript and Python. It's indeed still a new website and may buggy.
+A messaging website for everyone. It's trying to offer a privacy, being lightweight and anonymous for a basic public chat that everyone can use easily. It's built using HTML, CSS, Javascript and Python. It's indeed still a new website and may buggy.
 
-***NOTE: Because this website is still new and using a free hosting for the public testing, there's may a bugs everywhere and will not work as expected!***
+***NOTE: The website is still new and using a free hosting for the public testing, there's may a bugs everywhere and will not work as expected!***
 
 ## Features
 - You post messages or image with caption.
