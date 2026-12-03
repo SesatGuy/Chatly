@@ -28,7 +28,7 @@ A messaging website for everyone. It's trying to offer a Privacy, Lightweight an
 ```
 cd ~/Chatly
 ```
-2. Setting the configuration in config.py (and app.py if you want to change image processing quality)
+2. Set the server option in `config.py` for database and owner account stuffs. (Image processing limits and quality are in `server/common.py`.)
 3. Setup Virtual Environment and Turn it on 
 ```
 python3 -m venv .venv
