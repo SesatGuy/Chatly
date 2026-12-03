@@ -1147,18 +1147,7 @@ body[data-theme="dark"] .settings-avatar {
     opacity: 0.9;
 }
 
-/* Reply button */
-.reply-button {
-    margin-top: 5px;
-    padding: 3px 9px;
-    font-size: 12px;
-    cursor: pointer;
 
-    background: var(--surface);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 5px;
-}
 
 /* Mention suggestions */
 .mention-suggestions {
@@ -1191,4 +1180,229 @@ body[data-theme="dark"] .settings-avatar {
 
 .profile-clickable {
     cursor: pointer;
+}
+
+
+/* PRIVATE MESSAGE SIDEBAR */
+
+.private-message-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.private-message-heading h4 {
+    margin-bottom: 8px;
+}
+
+#new-message-button {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    margin-bottom: 8px;
+    font-size: 18px;
+    border-radius: 6px;
+}
+
+.conversation-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+}
+
+.unread-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 20px;
+    background: #2563eb;
+    color: white;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.empty-conversations {
+    padding: 8px;
+    color: #888;
+    font-size: 13px;
+}
+
+
+/* NEW MESSAGE DIALOG */
+
+.new-message-search {
+    width: 100%;
+    box-sizing: border-box;
+    margin-bottom: 12px;
+}
+
+.new-message-results {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 55vh;
+    overflow-y: auto;
+}
+
+.new-message-user {
+    width: 100%;
+    text-align: left;
+}
+
+
+/* MESSAGE ACTIONS */
+
+.message-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.message-actions button {
+    padding: 4px 9px;
+    font-size: 12px;
+}
+
+.delete-message-button {
+    color: #b91c1c;
+}
+
+
+/* ADMINISTRATION DIALOG */
+
+.dialog-box:has(.admin-panel) {
+    width: 850px;
+    max-width: 95vw;
+}
+
+.admin-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 300px;
+}
+
+.admin-tabs {
+    display: flex;
+    gap: 8px;
+    border-bottom: 1px solid #ddd;
+    padding-bottom: 10px;
+}
+
+.admin-tabs button.selected {
+    background: #2563eb;
+    color: white;
+}
+
+.admin-panel-content {
+    min-height: 0;
+}
+
+.admin-user-list,
+.admin-room-list,
+.admin-logs-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 55vh;
+    overflow-y: auto;
+    padding: 4px;
+}
+
+.admin-user-row,
+.admin-room-row,
+.admin-log-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+}
+
+.admin-user-information,
+.admin-room-row > div:first-child {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.admin-user-information small,
+.admin-room-row small,
+.admin-log-row small {
+    color: #777;
+    overflow-wrap: anywhere;
+}
+
+.admin-user-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-end;
+}
+
+.admin-user-actions button {
+    margin: 0;
+    white-space: nowrap;
+}
+
+.admin-log-row {
+    display: block;
+}
+
+.admin-log-row p {
+    overflow-wrap: anywhere;
+}
+
+
+/* RESPONSIVE ADMINISTRATION */
+
+@media (max-width: 600px) {
+    .dialog-box:has(.admin-panel) {
+        width: 100%;
+        max-width: 100%;
+    }
+
+    .admin-user-row,
+    .admin-room-row {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .admin-user-actions {
+        justify-content: flex-start;
+        width: 100%;
+    }
+
+    .admin-user-actions button {
+        white-space: normal;
+    }
+}
+
+
+
+/* MESSAGE ACTION BUTTONS */
+
+.message-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 5px;
+}
+
+.message.mine .message-actions {
+    justify-content: flex-end;
+}
+
+.message:not(.mine) .message-actions {
+    justify-content: flex-start;
 }
