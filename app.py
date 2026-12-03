@@ -2430,12 +2430,12 @@ def homepage():
     return send_from_directory(WEB_DIR, "index.html")
 
 
-@app.get("/style.css")
+@app.get("/style/style.css")
 def website_css():
     return send_from_directory(WEB_DIR, "style.css")
 
 
-@app.get("/app.js")
+@app.get("/server/app.js")
 def website_javascript():
     return send_from_directory(WEB_DIR, "app.js")
 
