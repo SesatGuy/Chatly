@@ -114,6 +114,10 @@
                 Administration
             </button>
 
+            <button type="button" id="admin-logs-button" class="hidden">
+                Admin Logs
+            </button>
+
             <button type="button" id="logout-button">
                 Logout
             </button>
@@ -141,7 +145,17 @@
                 Global Chat
             </button>
 
-            <h4>PRIVATE MESSAGES</h4>
+            <div class="private-message-heading">
+                <h4>PRIVATE MESSAGES</h4>
+
+                <button
+                    type="button"
+                    id="new-message-button"
+                    title="Start a new conversation"
+                >
+                    +
+                </button>
+            </div>
 
             <div id="user-list"></div>
 
