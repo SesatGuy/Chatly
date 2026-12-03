@@ -27,6 +27,7 @@ let notificationSettings = {
     replies: true,
     sound: false
 };
+let conversationSyncTimer = null;
 
 const $ = id => document.getElementById(id);
 
@@ -164,13 +165,16 @@ async function startApplication() {
 
     if (me.role === "admin") {
         $("admin-button").classList.remove("hidden");
+        $("admin-logs-button").classList.remove("hidden");
     } else {
         $("admin-button").classList.add("hidden");
+        $("admin-logs-button").classList.add("hidden");
     }
 
     await loadUsers();
     await loadRooms();
     await openGlobal();
+    await loadConversations();
 
     await heartbeat();
     await updateOnline();
@@ -178,10 +182,12 @@ async function startApplication() {
     clearInterval(pollTimer);
     clearInterval(heartbeatTimer);
     clearInterval(roomSyncTimer);
+    clearInterval(conversationSyncTimer);
 
     pollTimer = setInterval(pollMessages, 5000);
     heartbeatTimer = setInterval(heartbeat, 30000);
     roomSyncTimer = setInterval(syncRooms, 10000);
+    conversationSyncTimer = setInterval(loadConversations, 10000);
 }
 
 async function restoreSession() {
@@ -518,33 +524,71 @@ function applyTheme() {
 async function loadUsers() {
     const data = await api("/users");
 
+    // Keep all users available for mentions and new conversations.
     allUsers = data.users || [];
+}
 
-    $("user-list").replaceChildren();
 
-    allUsers.forEach(user => {
-        const button = document.createElement("button");
+async function loadConversations() {
+    if (!me) return;
 
-        button.className = "nav-item";
+    try {
+        const data = await api("/conversations");
 
-        const name = user.display_name || user.username;
+        const list = $("user-list");
+        list.replaceChildren();
 
-        button.textContent = name;
-        button.title = user.username;
+        const conversations = data.conversations || [];
 
-        if (user.avatar) {
-            const avatar = document.createElement("img");
-            avatar.src = user.avatar;
-            avatar.className = "user-avatar";
-            avatar.alt = "";
-            button.prepend(avatar);
+        if (!conversations.length) {
+            const empty = document.createElement("p");
+            empty.className = "empty-conversations";
+            empty.textContent = "No conversations yet.";
+            list.appendChild(empty);
+            return;
         }
 
-        button.onclick = () => openPrivate(user);
+        conversations.forEach(user => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "nav-item conversation-item";
 
-        $("user-list").appendChild(button);
-    });
+            const name = document.createElement("span");
+            name.textContent =
+                user.display_name || user.username;
+
+            button.appendChild(name);
+
+            if (user.unread_count > 0) {
+                const badge = document.createElement("span");
+                badge.className = "unread-badge";
+                badge.textContent =
+                    user.unread_count > 99
+                        ? "99+"
+                        : user.unread_count;
+
+                button.appendChild(badge);
+            }
+
+            if (
+                mode === "private" &&
+                targetUser &&
+                Number(targetUser.id) === Number(user.id)
+            ) {
+                button.classList.add("selected");
+            }
+
+            button.title = "@" + user.username;
+            button.onclick = () => openPrivate(user);
+
+            list.appendChild(button);
+        });
+
+    } catch (error) {
+        console.error("Unable to refresh conversations:", error);
+    }
 }
+
 
 async function openPrivate(user) {
     mode = "private";
@@ -553,16 +597,90 @@ async function openPrivate(user) {
 
     resetMessages();
 
-    $("chat-title").textContent = user.username;
+    $("chat-title").textContent =
+        user.display_name || user.username;
 
     $("chat-description").textContent =
-        "Private conversation with " + user.username;
+        "Private conversation with @" + user.username;
 
     selectNav(null);
 
     await pollMessages();
+    await loadConversations();
+
     closeMobileSidebar();
 }
+
+async function openNewMessageDialog() {
+    try {
+        await loadUsers();
+
+        const content = document.createElement("div");
+        content.className = "dialog-section";
+
+        const search = document.createElement("input");
+        search.type = "search";
+        search.placeholder = "Search usernames...";
+        search.className = "new-message-search";
+
+        const results = document.createElement("div");
+        results.className = "new-message-results";
+
+        function renderResults() {
+            results.replaceChildren();
+
+            const query = search.value.trim().toLowerCase();
+
+            const matches = allUsers.filter(user => {
+                const username = user.username.toLowerCase();
+                const displayName =
+                    (user.display_name || "").toLowerCase();
+
+                return (
+                    username.includes(query) ||
+                    displayName.includes(query)
+                );
+            });
+
+            if (!matches.length) {
+                results.textContent = "No users found.";
+                return;
+            }
+
+            matches.forEach(user => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "nav-item new-message-user";
+
+                button.textContent =
+                    (user.display_name || user.username) +
+                    "  @" + user.username;
+
+                button.onclick = async () => {
+                    closeDialog();
+                    await openPrivate(user);
+                };
+
+                results.appendChild(button);
+            });
+        }
+
+        search.addEventListener("input", renderResults);
+
+        content.append(search, results);
+
+        renderResults();
+
+        showDialog("New Message", content);
+        search.focus();
+
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+
+$("new-message-button").onclick = openNewMessageDialog;
 
 /* ROOM LIST */
 
@@ -1489,6 +1607,10 @@ function appendMessages(messages, older = false, silent = false) {
 
         item.append(header, body);
 
+        // Message actions.
+        const actions = document.createElement("div");
+        actions.className = "message-actions";
+
         // Reply button.
         const replyButton = document.createElement("button");
 
@@ -1498,7 +1620,41 @@ function appendMessages(messages, older = false, silent = false) {
 
         replyButton.onclick = () => setReplyTarget(message);
 
-        item.appendChild(replyButton);
+        actions.appendChild(replyButton);
+
+        // Delete button: own messages or website administrators.
+        if (
+            message.sender_id === me.id ||
+            me.role === "admin"
+        ) {
+            const deleteButton = document.createElement("button");
+
+            deleteButton.type = "button";
+            deleteButton.className = "delete-message-button";
+            deleteButton.textContent = "Delete";
+
+            deleteButton.onclick = async () => {
+                if (!confirm("Delete this message permanently?")) {
+                    return;
+                }
+
+                try {
+                    await remove("/messages/" + message.id);
+
+                    item.remove();
+                    seenMessageIds.delete(message.id);
+
+                    await loadConversations();
+
+                } catch (error) {
+                    alert(error.message);
+                }
+            };
+
+            actions.appendChild(deleteButton);
+        }
+
+        item.appendChild(actions);
 
         if (message.attachments && message.attachments.length) {
             const attachments = document.createElement("div");
@@ -1594,6 +1750,18 @@ async function pollMessages() {
         appendMessages(data.messages, false, silent);
 
         suppressNextPollNotifications = false;
+
+        if (requestedMode === "private" && requestedUserId) {
+            try {
+                await post(
+                    "/conversations/" + requestedUserId + "/read"
+                );
+
+                await loadConversations();
+            } catch (error) {
+                console.error("Unable to mark conversation as read:", error);
+            }
+        }
 
         $("connection-status").textContent =
             "Connected. Messages are saved on the server.";
@@ -1930,44 +2098,84 @@ async function updateOnline() {
 
 /* WEBSITE ADMINISTRATION */
 
-$("admin-button").onclick = async () => {
+async function openAdministration() {
     try {
-        const [users, rooms, logs] = await Promise.all([
+        const [users, rooms] = await Promise.all([
             api("/admin/users"),
-            api("/admin/rooms"),
-            api("/admin/logs")
+            api("/admin/rooms")
         ]);
 
         const content = document.createElement("div");
+        content.className = "admin-panel";
 
-        const userSection = document.createElement("div");
-        userSection.className = "dialog-section";
+        const tabs = document.createElement("div");
+        tabs.className = "admin-tabs";
+
+        const userTab = document.createElement("button");
+        userTab.textContent = "Users";
+        userTab.type = "button";
+
+        const roomTab = document.createElement("button");
+        roomTab.textContent = "Chatrooms";
+        roomTab.type = "button";
+
+        tabs.append(userTab, roomTab);
+
+        const userPanel = document.createElement("div");
+        userPanel.className = "admin-panel-content";
+
+        const roomPanel = document.createElement("div");
+        roomPanel.className = "admin-panel-content hidden";
+
+        // -------------------------
+        // USERS
+        // -------------------------
 
         const userTitle = document.createElement("h3");
         userTitle.textContent =
             "Registered users (" + users.users.length + ")";
 
-        userSection.appendChild(userTitle);
+        const userList = document.createElement("div");
+        userList.className = "admin-user-list";
 
         users.users.forEach(user => {
             const row = document.createElement("div");
-            row.className = "dialog-section";
+            row.className = "admin-user-row";
 
-            const name = document.createElement("b");
-            name.textContent = user.username + " — " + user.role;
+            const information = document.createElement("div");
+            information.className = "admin-user-information";
 
-            row.appendChild(name);
+            const name = document.createElement("strong");
+            name.textContent =
+                (user.display_name || user.username) +
+                " (@" + user.username + ")";
 
-            const ban = document.createElement("button");
-            ban.textContent = user.banned_until
+            const details = document.createElement("small");
+            details.textContent =
+                "ID: " + user.id +
+                " · " + user.role +
+                (user.banned_until
+                    ? " · Suspended"
+                    : "");
+
+            information.append(name, details);
+
+            const actions = document.createElement("div");
+            actions.className = "admin-user-actions";
+
+            // Ban / unban.
+            const banButton = document.createElement("button");
+
+            banButton.textContent = user.banned_until
                 ? "Unban"
-                : "Ban / Suspend";
+                : "Suspend";
 
-            ban.onclick = async () => {
+            banButton.onclick = async () => {
                 try {
                     if (user.banned_until) {
-                        await remove("/admin/users/" + user.id + "/ban");
-
+                        await remove(
+                            "/admin/users/" + user.id + "/ban"
+                        );
                     } else {
                         const daysText = prompt(
                             "Suspension duration in days. Enter 0 for permanent suspension:",
@@ -1990,26 +2198,32 @@ $("admin-button").onclick = async () => {
                         const reason =
                             prompt("Reason for suspension:") || "";
 
-                        await post("/admin/users/" + user.id + "/ban", {
-                            days,
-                            reason
-                        });
+                        await post(
+                            "/admin/users/" + user.id + "/ban",
+                            { days, reason }
+                        );
                     }
 
                     closeDialog();
-                    $("admin-button").click();
+                    await openAdministration();
 
                 } catch (error) {
                     alert(error.message);
                 }
             };
 
-            const role = document.createElement("button");
-            role.textContent = user.role === "admin"
+            actions.appendChild(banButton);
+
+            // Promote / demote.
+            const roleButton = document.createElement("button");
+
+            roleButton.textContent = user.role === "admin"
                 ? "Remove admin"
                 : "Make admin";
 
-            role.onclick = async () => {
+            roleButton.disabled = user.id === me.id;
+
+            roleButton.onclick = async () => {
                 const newRole =
                     user.role === "admin" ? "user" : "admin";
 
@@ -2018,20 +2232,26 @@ $("admin-button").onclick = async () => {
                 )) return;
 
                 try {
-                    await put("/admin/users/" + user.id + "/role", {
-                        role: newRole
-                    });
+                    await put(
+                        "/admin/users/" + user.id + "/role",
+                        { role: newRole }
+                    );
 
                     closeDialog();
-                    $("admin-button").click();
+                    await openAdministration();
 
                 } catch (error) {
                     alert(error.message);
                 }
             };
 
+            actions.appendChild(roleButton);
+
+            // Delete account.
             const deleteButton = document.createElement("button");
+
             deleteButton.textContent = "Delete account";
+            deleteButton.disabled = user.id === me.id;
 
             deleteButton.onclick = async () => {
                 if (!confirm(
@@ -2042,83 +2262,180 @@ $("admin-button").onclick = async () => {
                     await remove("/admin/users/" + user.id);
 
                     closeDialog();
-                    $("admin-button").click();
+                    await openAdministration();
 
                 } catch (error) {
                     alert(error.message);
                 }
             };
 
-            row.append(ban, role, deleteButton);
-            userSection.appendChild(row);
+            actions.appendChild(deleteButton);
+
+            row.append(information, actions);
+            userList.appendChild(row);
         });
 
-        const roomSection = document.createElement("div");
-        roomSection.className = "dialog-section";
+        userPanel.append(userTitle, userList);
+
+        // -------------------------
+        // CHATROOMS
+        // -------------------------
 
         const roomTitle = document.createElement("h3");
         roomTitle.textContent =
             "All chatrooms (" + rooms.rooms.length + ")";
 
-        roomSection.appendChild(roomTitle);
+        const roomList = document.createElement("div");
+        roomList.className = "admin-room-list";
 
         rooms.rooms.forEach(room => {
             const row = document.createElement("div");
-            row.className = "data-row";
+            row.className = "admin-room-row";
 
-            const name = document.createElement("span");
-            name.textContent =
-                room.name + " · " + room.visibility +
-                " · " + room.member_count + " members";
+            const information = document.createElement("div");
 
-            row.appendChild(name);
+            const name = document.createElement("strong");
+            name.textContent = room.name;
 
-            if (room.id !== 1) {
-                const deleteButton = document.createElement("button");
-                deleteButton.textContent = "Delete";
+            const details = document.createElement("small");
+            details.textContent =
+                room.visibility +
+                " · " + room.member_count + " members" +
+                " · Owner: " + (room.owner_name || "None");
 
-                deleteButton.onclick = async () => {
-                    if (!confirm("Force-delete this room?")) return;
+            information.append(name, details);
 
+            const actions = document.createElement("div");
+            actions.className = "admin-user-actions";
+
+            // Administrator can join private rooms without a key.
+            if (room.visibility === "private") {
+                const joinButton = document.createElement("button");
+                joinButton.textContent = "Join private room";
+
+                joinButton.onclick = async () => {
                     try {
-                        await remove("/admin/rooms/" + room.id);
+                        await post(
+                            "/admin/rooms/" + room.id + "/join"
+                        );
 
-                        closeDialog();
-                        await $("admin-button").click();
+                        await loadRooms();
+
+                        const myRooms = await api("/rooms");
+
+                        const joinedRoom = myRooms.rooms.find(
+                            item => Number(item.id) === Number(room.id)
+                        );
+
+                        if (joinedRoom) {
+                            closeDialog();
+                            await openRoom(joinedRoom);
+                        }
 
                     } catch (error) {
                         alert(error.message);
                     }
                 };
 
-                row.appendChild(deleteButton);
+                actions.appendChild(joinButton);
             }
 
-            roomSection.appendChild(row);
+            if (room.id !== 1) {
+                const deleteButton = document.createElement("button");
+                deleteButton.textContent = "Delete room";
+
+                deleteButton.onclick = async () => {
+                    if (!confirm(
+                        "Permanently delete " + room.name +
+                        " and its messages?"
+                    )) return;
+
+                    try {
+                        await remove("/admin/rooms/" + room.id);
+
+                        closeDialog();
+                        await loadRooms();
+                        await openGlobal();
+
+                    } catch (error) {
+                        alert(error.message);
+                    }
+                };
+
+                actions.appendChild(deleteButton);
+            }
+
+            row.append(information, actions);
+            roomList.appendChild(row);
         });
 
-        const logSection = document.createElement("div");
-        logSection.className = "dialog-section";
+        roomPanel.append(roomTitle, roomList);
 
-        const logTitle = document.createElement("h3");
-        logTitle.textContent = "Recent administration logs";
+        // -------------------------
+        // TAB SWITCHING
+        // -------------------------
 
-        logSection.appendChild(logTitle);
+        function showTab(selected) {
+            const showingUsers = selected === "users";
 
-        logs.logs.forEach(log => {
-            const row = document.createElement("p");
+            userPanel.classList.toggle("hidden", !showingUsers);
+            roomPanel.classList.toggle("hidden", showingUsers);
 
-            row.textContent =
-                log.created_at + " · " +
-                (log.admin_name || "System") + " · " +
-                log.action + " · " + log.details;
+            userTab.classList.toggle("selected", showingUsers);
+            roomTab.classList.toggle("selected", !showingUsers);
+        }
 
-            logSection.appendChild(row);
-        });
+        userTab.onclick = () => showTab("users");
+        roomTab.onclick = () => showTab("rooms");
 
-        content.append(userSection, roomSection, logSection);
+        content.append(tabs, userPanel, roomPanel);
+
+        showTab("users");
 
         showDialog("Website Administration", content);
+
+    } catch (error) {
+        alert(error.message);
+    }
+}
+
+
+$("admin-button").onclick = openAdministration;
+
+
+/* SEPARATE ADMIN LOGS WINDOW */
+
+$("admin-logs-button").onclick = async () => {
+    try {
+        const data = await api("/admin/logs");
+
+        const content = document.createElement("div");
+        content.className = "admin-logs-list";
+
+        if (!data.logs.length) {
+            content.textContent = "No administration logs available.";
+        }
+
+        data.logs.forEach(log => {
+            const row = document.createElement("div");
+            row.className = "admin-log-row";
+
+            const action = document.createElement("strong");
+            action.textContent = log.action;
+
+            const details = document.createElement("p");
+            details.textContent = log.details || "";
+
+            const metadata = document.createElement("small");
+            metadata.textContent =
+                log.created_at +
+                " · " + (log.admin_name || "System");
+
+            row.append(action, details, metadata);
+            content.appendChild(row);
+        });
+
+        showDialog("Administration Logs", content);
 
     } catch (error) {
         alert(error.message);
@@ -2232,6 +2549,7 @@ $("logout-button").onclick = async () => {
     clearInterval(pollTimer);
     clearInterval(heartbeatTimer);
     clearInterval(roomSyncTimer);
+    clearInterval(conversationSyncTimer);
 
     me = null;
     location.reload();
