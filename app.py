@@ -58,7 +58,7 @@ THUMBNAIL_DIMENSION = 150
 IMAGE_QUALITY = 70
 
 
- 
+
 # GENERAL HELPERS
 
 def result(data=None, status=200):
@@ -274,8 +274,8 @@ def format_messages(rows):
     db.close()
 
     return messages
-    
-    
+
+
 def validate_reply_target(reply_to_id, room_id, recipient_id):
     if reply_to_id in (None, "", 0):
         return None
@@ -346,9 +346,9 @@ def create_access_key():
     # Six-digit numeric access code.
     return f"{secrets.randbelow(1000000):06d}"
 
-    
-    
- 
+
+
+
 # IMAGE HELPERS
 
 def encrypt_image_file(data):
@@ -594,7 +594,7 @@ def can_access_attachment(attachment):
     )
 
 
- 
+
 # INITIAL DATABASE AND ADMIN ACCOUNT
 
 init_db()
@@ -653,6 +653,25 @@ def ensure_message_reply_column():
 ensure_message_reply_column()
 
 
+def ensure_conversation_reads_table():
+    db = connect()
+
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS conversation_reads (
+            user_id INTEGER NOT NULL,
+            other_user_id INTEGER NOT NULL,
+            last_read_message_id INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, other_user_id)
+        )
+    """)
+
+    db.commit()
+    db.close()
+
+
+ensure_conversation_reads_table()
+
+
 def create_default_admin():
     db = connect()
 
@@ -681,7 +700,7 @@ create_default_admin()
 cleanup_global_messages()
 
 
- 
+
 # ACCOUNT AND AUTHENTICATION
 
 @app.post("/api/register")
@@ -825,7 +844,7 @@ def me():
     })
 
 
- 
+
 # USER PROFILES
 
 @app.put("/api/profile")
@@ -936,8 +955,8 @@ def update_profile():
 
     return result({"success": True})
 
-    
-    
+
+
 @app.post("/api/profile/avatar")
 @login_required
 def upload_profile_avatar():
@@ -1044,12 +1063,14 @@ def users():
     return result({
         "users": [dict(row) for row in rows]
     })
-    
-    
+
+
 
 @app.get("/api/conversations")
 @login_required
 def conversations():
+    user_id = g.user["id"]
+
     db = connect()
 
     rows = db.execute("""
@@ -1058,32 +1079,110 @@ def conversations():
             users.username,
             users.display_name,
             users.avatar,
+
             MAX(messages.id) AS last_message_id,
-            MAX(messages.created_at) AS last_message_at
+            MAX(messages.created_at) AS last_message_at,
+
+            SUM(
+                CASE
+                    WHEN messages.recipient_id = ?
+                     AND messages.sender_id = users.id
+                     AND messages.id > COALESCE(
+                         conversation_reads.last_read_message_id, 0
+                     )
+                    THEN 1
+                    ELSE 0
+                END
+            ) AS unread_count
+
         FROM messages
+
         JOIN users ON users.id = CASE
             WHEN messages.sender_id = ?
             THEN messages.recipient_id
             ELSE messages.sender_id
         END
+
+        LEFT JOIN conversation_reads
+            ON conversation_reads.user_id = ?
+            AND conversation_reads.other_user_id = users.id
+
         WHERE messages.room_id IS NULL
           AND (
               messages.sender_id = ?
               OR messages.recipient_id = ?
           )
+
         GROUP BY users.id
         ORDER BY MAX(messages.id) DESC
+
     """, (
-        g.user["id"],
-        g.user["id"],
-        g.user["id"]
+        user_id,
+        user_id,
+        user_id,
+        user_id,
+        user_id
     )).fetchall()
 
     db.close()
 
     return result({
-        "conversations": [dict(row) for row in rows]
+        "conversations": [
+            dict(row) for row in rows
+        ]
     })
+
+
+@app.post("/api/conversations/<int:user_id>/read")
+@login_required
+def mark_conversation_read(user_id):
+    if user_id == g.user["id"]:
+        return error("Invalid conversation")
+
+    db = connect()
+
+    target = db.execute("""
+        SELECT id FROM users WHERE id = ?
+    """, (user_id,)).fetchone()
+
+    if not target:
+        db.close()
+        return error("User not found", 404)
+
+    latest = db.execute("""
+        SELECT COALESCE(MAX(id), 0) AS last_id
+        FROM messages
+        WHERE room_id IS NULL
+          AND (
+              (sender_id = ? AND recipient_id = ?)
+              OR
+              (sender_id = ? AND recipient_id = ?)
+          )
+    """, (
+        g.user["id"],
+        user_id,
+        user_id,
+        g.user["id"]
+    )).fetchone()["last_id"]
+
+    db.execute("""
+        INSERT INTO conversation_reads
+        (user_id, other_user_id, last_read_message_id)
+        VALUES (?, ?, ?)
+
+        ON CONFLICT(user_id, other_user_id)
+        DO UPDATE SET
+            last_read_message_id = excluded.last_read_message_id
+    """, (
+        g.user["id"],
+        user_id,
+        latest
+    ))
+
+    db.commit()
+    db.close()
+
+    return result({"success": True})
 
 
 
@@ -1105,7 +1204,7 @@ def user_profile(user_id):
     return result(dict(user))
 
 
- 
+
 # ONLINE STATUS
 
 @app.post("/api/heartbeat")
@@ -1146,7 +1245,7 @@ def status():
     return result({"online": count})
 
 
- 
+
 # CHATROOM DIRECTORY AND CREATION
 
 @app.get("/api/rooms")
@@ -1249,7 +1348,7 @@ def create_room():
     return result(response, 201)
 
 
- 
+
 # JOIN AND LEAVE ROOMS
 
 @app.post("/api/rooms/<int:room_id>/join")
@@ -1344,7 +1443,7 @@ def leave_room(room_id):
     return result({"success": True})
 
 
- 
+
 # ROOM INFORMATION AND SETTINGS
 
 @app.get("/api/rooms/<int:room_id>")
@@ -1473,7 +1572,7 @@ def delete_room(room_id):
     return result({"success": True})
 
 
- 
+
 # ROOM MEMBERS AND MODERATION
 
 @app.get("/api/rooms/<int:room_id>/members")
@@ -1616,7 +1715,7 @@ def unban_room_member(room_id, user_id):
     return result({"success": True})
 
 
- 
+
 # ROOM MESSAGES
 
 @app.get("/api/messages/global")
@@ -1656,7 +1755,7 @@ def get_global_messages():
             ORDER BY messages.id DESC LIMIT ?
         """, (room_id, before, limit))
         rows = list(reversed(rows))
-    
+
     elif after:
         rows = message_rows("""
             SELECT
@@ -1743,7 +1842,7 @@ def send_global_message():
     }, 201)
 
 
- 
+
 # PRIVATE MESSAGES
 
 @app.get("/api/messages/private/<int:user_id>")
@@ -1787,7 +1886,7 @@ def get_private_messages(user_id):
             limit
         ))
         rows = list(reversed(rows))
-    
+
     elif after:
         rows = message_rows("""
             SELECT
@@ -1890,7 +1989,7 @@ def send_private_message(user_id):
     }, 201)
 
 
- 
+
 # IMAGE MESSAGES
 
 @app.post("/api/messages/global/image")
@@ -1993,7 +2092,7 @@ def view_attachment(attachment_id):
     return response
 
 
- 
+
 # MESSAGE MODERATION
 
 @app.delete("/api/messages/<int:message_id>")
@@ -2001,10 +2100,9 @@ def view_attachment(attachment_id):
 def delete_message(message_id):
     db = connect()
 
-    message = db.execute(
-        "SELECT * FROM messages WHERE id = ?",
-        (message_id,)
-    ).fetchone()
+    message = db.execute("""
+        SELECT * FROM messages WHERE id = ?
+    """, (message_id,)).fetchone()
 
     if not message:
         db.close()
@@ -2013,10 +2111,9 @@ def delete_message(message_id):
     allowed = message["sender_id"] == g.user["id"]
 
     if message["room_id"]:
-        room = db.execute(
-            "SELECT * FROM rooms WHERE id = ?",
-            (message["room_id"],)
-        ).fetchone()
+        room = db.execute("""
+            SELECT * FROM rooms WHERE id = ?
+        """, (message["room_id"],)).fetchone()
 
         if room and can_manage_room(room, g.user):
             allowed = True
@@ -2028,17 +2125,39 @@ def delete_message(message_id):
         db.close()
         return error("Permission denied", 403)
 
-    db.execute(
-        "DELETE FROM messages WHERE id = ?", (message_id,)
-    )
+    attachments = db.execute("""
+        SELECT filename, thumbnail_filename
+        FROM attachments
+        WHERE message_id = ?
+    """, (message_id,)).fetchall()
+
+    db.execute("""
+        DELETE FROM attachments WHERE message_id = ?
+    """, (message_id,))
+
+    db.execute("""
+        UPDATE messages
+        SET reply_to_id = NULL
+        WHERE reply_to_id = ?
+    """, (message_id,))
+
+    db.execute("""
+        DELETE FROM messages WHERE id = ?
+    """, (message_id,))
 
     db.commit()
     db.close()
 
+    for attachment in attachments:
+        delete_image_files(
+            attachment["filename"],
+            attachment["thumbnail_filename"]
+        )
+
     return result({"success": True})
 
 
- 
+
 # WEBSITE ADMINISTRATION
 
 @app.get("/api/admin/users")
@@ -2226,6 +2345,44 @@ def admin_rooms():
     return result({"rooms": [dict(row) for row in rows]})
 
 
+@app.post("/api/admin/rooms/<int:room_id>/join")
+@login_required
+@admin_required
+def admin_join_room(room_id):
+    room = get_room(room_id)
+
+    if not room or room_id == 1:
+        return error("Chatroom not found", 404)
+
+    db = connect()
+
+    db.execute("""
+        INSERT OR IGNORE INTO room_members
+        (room_id, user_id, role, joined_at)
+        VALUES (?, ?, 'member', ?)
+    """, (
+        room_id,
+        g.user["id"],
+        now()
+    ))
+
+    db.commit()
+    db.close()
+
+    log_admin(
+        g.user["id"],
+        "admin_join_room",
+        f"Joined room {room_id} ({room['name']})"
+    )
+
+    return result({
+        "success": True,
+        "room_id": room_id,
+        "room_name": room["name"]
+    })
+
+
+
 @app.delete("/api/admin/rooms/<int:room_id>")
 @login_required
 @admin_required
@@ -2288,7 +2445,7 @@ def file_too_large(error):
         "error": "Image exceeds the 10 MB upload limit"
     }), 413
 
- 
+
 # SERVER
 
 if __name__ == "__main__":
